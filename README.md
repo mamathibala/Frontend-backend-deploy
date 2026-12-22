@@ -47,6 +47,56 @@ supabase/  Database schema
 The frontend runs on `http://localhost:5173` and the API on
 `http://localhost:3001`.
 
+## Deploy the frontend with GitHub and Netlify
+
+1. Push this repository to GitHub.
+2. In Netlify, select **Add new project → Import an existing project**.
+3. Choose the GitHub repository.
+4. Netlify reads `netlify.toml` automatically. The frontend base directory,
+   build command, and publish directory are already configured.
+5. In **Environment variables**, add:
+
+   ```text
+   VITE_API_URL=https://your-render-service.onrender.com
+   ```
+
+   Replace the value with your actual Render backend URL and omit the trailing
+   slash.
+6. Deploy the project.
+
+The `[[redirects]]` rule in `netlify.toml` serves `index.html` for frontend
+routes. The environment variable is embedded in the frontend during the
+Netlify build, so trigger a new deployment after changing it.
+
+## Automate deployment with GitHub Actions
+
+The workflow in `.github/workflows/deploy-netlify.yml` automatically builds and
+deploys the frontend whenever changes are pushed to the `main` branch.
+
+Add these repository secrets under **GitHub → Settings → Secrets and variables
+→ Actions → New repository secret**:
+
+| Secret | Value |
+|---|---|
+| `NETLIFY_AUTH_TOKEN` | Personal access token from Netlify |
+| `NETLIFY_SITE_ID` | The API/site ID from your Netlify site |
+| `VITE_API_URL` | `https://your-render-service.onrender.com` |
+
+To create the Netlify authentication token:
+
+1. Open Netlify **User settings → Applications**.
+2. Create a personal access token.
+3. Store it in the `NETLIFY_AUTH_TOKEN` GitHub secret.
+
+To find the site ID:
+
+1. Open your Netlify site.
+2. Go to **Site configuration → General → Site details**.
+3. Copy the **Site ID** and store it in `NETLIFY_SITE_ID`.
+
+After adding the secrets, push a commit to `main` or run the workflow manually
+from GitHub under **Actions → Deploy frontend to Netlify → Run workflow**.
+
 ## Environment variables
 
 Backend (`backend/.env`):

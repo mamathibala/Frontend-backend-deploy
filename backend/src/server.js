@@ -9,6 +9,10 @@ const frontendUrl = process.env.FRONTEND_URL || "http://localhost:5173";
 app.use(cors({ origin: frontendUrl }));
 app.use(express.json());
 
+app.get("/", (_request, response) => {
+  response.json({ status: "ok" });
+});
+
 app.get("/api/health", (_request, response) => {
   response.json({ status: "ok" });
 });
