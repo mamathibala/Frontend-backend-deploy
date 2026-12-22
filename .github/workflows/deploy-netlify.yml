@@ -37,6 +37,8 @@ jobs:
           npx --yes netlify-cli deploy
           --dir=frontend/dist
           --prod
+          --no-build
+          --filter=frontend
           --auth="$NETLIFY_AUTH_TOKEN"
           --site="$NETLIFY_SITE_ID"
         env:
