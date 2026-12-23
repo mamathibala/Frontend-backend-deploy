@@ -112,3 +112,18 @@ Frontend (`frontend/.env`):
 
 The service-role key is used only by the backend and must never be placed in
 the frontend environment.
+
+## Connect Supabase MCP in VS Code
+
+This repository includes `.vscode/mcp.json`, which configures the hosted
+Supabase MCP server for VS Code.
+
+1. Open this repository in VS Code.
+2. Open `.vscode/mcp.json`.
+3. Click **Start** above the `supabase` server.
+4. Complete the Supabase browser sign-in and authorize the MCP connection.
+5. Select the organization that contains your Supabase project.
+
+The MCP connection is for VS Code tooling and is separate from the Node.js
+application's direct Supabase SDK connection. MCP does not replace the
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` environment variables.
