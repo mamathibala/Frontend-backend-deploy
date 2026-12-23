@@ -1,81 +1,52 @@
 
+import OpenAI from "openai";
+
 import {
     getSupabaseMcpTools,
     callSupabaseMcpTool
 } from "./supabase-mcp-service.js";
 
-const OLLAMA_URL = "http://localhost:11434";
-const MODEL_NAME = "llama3.2:3b";
+const openai = new OpenAI({
+    apiKey: process.env.AI_API_KEY
+});
 
-type ChatMessage = {
-    role: string;
-    content: string;
-    tool_calls?: Array<{
-        function: {
-            name: string;
-            arguments: Record<string, unknown>;
-        };
-    }>;
-};
-
-async function callOllama(
-    messages: ChatMessage[],
-    tools: Record<string, unknown>[]
-) {
-    const response = await fetch(`${OLLAMA_URL}/api/chat`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-            model: MODEL_NAME,
-            messages,
-            tools,
-            stream: false
-        })
-    });
-
-    if (!response.ok) {
-        const error = await response.text();
-        throw new Error(`Ollama API error: ${error}`);
-    }
-
-    return response.json() as Promise<{
-        message: ChatMessage;
-    }>;
-}
+const MODEL_NAME = process.env.AI_MODEL || "gpt-4.1-mini";
 
 export async function askOllama(question: string) {
-
-    // 1. Discover tools from Supabase MCP
+    // 1. Discover available Supabase MCP tools
     const mcpTools = await getSupabaseMcpTools();
 
-    // 2. Convert MCP tools into Ollama tool definitions
-    const ollamaTools = mcpTools.map((tool) => ({
-        type: "function",
+    // 2. Convert MCP tools into OpenAI function definitions
+    const openaiTools = mcpTools.map((tool) => ({
+        type: "function" as const,
         function: {
             name: tool.name,
             description: tool.description || "",
-            parameters: tool.inputSchema
+            parameters: tool.inputSchema as Record<string, unknown>
         }
     }));
 
-    // 3. Start conversation
-    const messages: ChatMessage[] = [
+    // 3. Start the conversation
+    const messages: OpenAI.Chat.ChatCompletionMessageParam[] = [
         {
             role: "system",
             content: `
 You are an AI database assistant connected to Supabase through MCP.
 
-Understand the user's natural language question.
+Understand the user's natural language questions.
 
-Use the available MCP tools whenever database information is required.
-Choose the appropriate tool and provide its arguments automatically.
+When database information is requested:
+- You MUST use the available Supabase MCP tools.
+- Automatically select the appropriate tool.
+- Automatically provide the required arguments.
+- Never ask the user to write SQL.
+- Never invent database records or results.
+- Use actual MCP tool results to answer.
+- If a tool fails, explain the error honestly.
+- Never present an unexecuted SQL query as a database result.
 
-Do not ask the user to write SQL.
-Do not invent database records or query results.
-Only answer using actual tool results when database information is requested.
-If a tool fails, explain the error honestly.
+For general questions that do not require database access,
+answer normally.
 `
         },
         {
@@ -84,30 +55,39 @@ If a tool fails, explain the error honestly.
         }
     ];
 
-    // 4. Let Ollama select and execute tools automatically
+    // 4. Allow multiple tool calls if necessary
     const MAX_ITERATIONS = 5;
 
     for (let i = 0; i < MAX_ITERATIONS; i++) {
+        const response = await openai.chat.completions.create({
+            model: MODEL_NAME,
+            messages,
+            tools: openaiTools,
+            tool_choice: "auto"
+        });
 
-        const result = await callOllama(messages, ollamaTools);
+        const assistantMessage = response.choices[0]?.message;
 
-        const assistantMessage = result.message;
-
-        // 5. If Ollama has no tool calls, return its answer
-        if (!assistantMessage.tool_calls?.length) {
-            return assistantMessage.content;
+        if (!assistantMessage) {
+            throw new Error("OpenAI returned an empty response");
         }
 
-        // Preserve the assistant's tool-call message
+        // 5. Return the final AI answer if no more tools are required
+        if (!assistantMessage.tool_calls?.length) {
+            return assistantMessage.content || "No answer was generated.";
+        }
+
+        // Preserve the assistant message containing tool calls
         messages.push(assistantMessage);
 
-        // 6. Execute the requested MCP tools
+        // 6. Execute each requested Supabase MCP tool
         for (const toolCall of assistantMessage.tool_calls) {
+            if (toolCall.type !== "function") {
+                continue;
+            }
 
             const toolName = toolCall.function.name;
-            const toolArguments = toolCall.function.arguments || {};
 
-            // Check that the requested tool actually exists
             const registeredTool = mcpTools.find(
                 (tool) => tool.name === toolName
             );
@@ -116,16 +96,36 @@ If a tool fails, explain the error honestly.
                 throw new Error(`Unknown MCP tool requested: ${toolName}`);
             }
 
-            console.log("Calling Supabase MCP tool:", toolName);
+            let toolArguments: Record<string, unknown>;
 
+            try {
+                toolArguments = JSON.parse(
+                    toolCall.function.arguments || "{}"
+                );
+            } catch {
+                throw new Error(
+                    `Invalid arguments generated for MCP tool: ${toolName}`
+                );
+            }
+
+            console.log("Calling Supabase MCP tool:", toolName);
+            console.log("Tool arguments:", toolArguments);
+
+            // Execute the actual database operation
             const toolResult = await callSupabaseMcpTool(
                 toolName,
                 toolArguments
             );
 
-            // 7. Send the database result back to Ollama
+            console.log(
+                "Supabase MCP result:",
+                JSON.stringify(toolResult, null, 2)
+            );
+
+            // 7. Send actual tool results back to OpenAI
             messages.push({
                 role: "tool",
+                tool_call_id: toolCall.id,
                 content: JSON.stringify(toolResult)
             });
         }
