@@ -1,4 +1,5 @@
-name: CI
+
+name: CI and Render Deployment
 
 on:
   push:
@@ -31,3 +32,8 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Deploy to Render
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: |
+          curl -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
